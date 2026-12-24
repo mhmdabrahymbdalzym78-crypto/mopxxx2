@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>X-Stream — حمّل فيديوهات X بأعلى جودة</title>
+<meta name="description" content="شاهد وحمّل فيديوهات تويتر X بجودات متعددة، مجاناً وبدون تسجيل.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%236d5dfc'/><path d='M38 28l36 22-36 22z' fill='white'/></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<header class="nav"><div class="wrap">
+  <a class="logo" href="./"><span>▶</span> X-Stream</a>
+  <nav><a href="#how">الطريقة</a><a href="#faq">أسئلة</a></nav>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <p class="pill">مجاني • بدون تسجيل • بدون إعلانات</p>
+    <h1>حمّل فيديوهات <em>X</em><br>بأعلى جودة متاحة</h1>
+    <p class="sub">الصق رابط المنشور، شاهد الفيديو هنا، ثم اختر الجودة واحفظه على جهازك.</p>
+    <form id="form" class="search" novalidate>
+      <input id="url" dir="ltr" type="url" placeholder="https://x.com/user/status/..." autocomplete="off" aria-label="رابط المنشور">
+      <button type="button" id="paste" class="ghost">لصق</button>
+      <button id="go" class="primary">جلب الفيديو</button>
+    </form>
+    <p id="msg" class="msg" role="status" hidden></p>
+  </section>
+
+  <div id="skeleton" class="card skeleton" hidden><i></i><i></i><i></i></div>
+
+  <section id="result" class="card result" hidden>
+    <div class="player-col">
+      <video id="player" controls playsinline preload="metadata"></video>
+      <div id="tabs" class="chips"></div>
+    </div>
+    <div class="info">
+      <h2 id="author"></h2>
+      <p id="handle" class="muted" dir="ltr"></p>
+      <p id="text" dir="auto"></p>
+      <h3>اختر الجودة</h3>
+      <ul id="list"></ul>
+    </div>
+  </section>
+
+  <section id="historyBox" hidden>
+    <div class="row"><h2>آخر ما شاهدت</h2><button id="clear" class="ghost">مسح</button></div>
+    <div id="history" class="history"></div>
+  </section>
+
+  <section id="how">
+    <h2 class="title">ثلاث خطوات فقط</h2>
+    <div class="grid">
+      <article><b>1</b><h3>انسخ الرابط</h3><p>من زر المشاركة في المنشور على X.</p></article>
+      <article><b>2</b><h3>الصقه هنا</h3><p>ثم اضغط «جلب الفيديو» وشاهده داخل الموقع.</p></article>
+      <article><b>3</b><h3>حمّله</h3><p>اختر الجودة المناسبة وسيبدأ التنزيل.</p></article>
+    </div>
+  </section>
+
+  <section id="faq">
+    <h2 class="title">أسئلة شائعة</h2>
+    <details><summary>لماذا لا يظهر الفيديو؟</summary><p>الحسابات الخاصة والمنشورات المحذوفة لا يمكن جلبها، وبعض المحتوى المقيّد قد لا يكون متاحاً.</p></details>
+    <details><summary>أين أجد الملف على الآيفون؟</summary><p>في تطبيق «الملفات» داخل مجلد التنزيلات.</p></details>
+    <details><summary>هل الموقع تابع لمنصة X؟</summary><p>لا. حمّل فقط المحتوى الذي تملك حق حفظه.</p></details>
+  </section>
+</main>
+<footer>X-Stream — موقع مستقل غير تابع لمنصة X</footer>
+<script src="app.js"></script>
+</body>
+</html>
