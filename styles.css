@@ -82,3 +82,5 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:40px 16px;mar
 #time{margin-inline-end:auto}
 #box:fullscreen{border-radius:0}
 #box:fullscreen video{flex:1;min-height:0;max-height:none}
+.compress{margin-top:20px;padding:14px;border:1px solid var(--line);border-radius:16px}
+.compress select{background:#12121f;color:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 12px;font:inherit}
