@@ -12,11 +12,21 @@
     el('small', { className: 'muted', textContent: 'يتم الضغط على جهازك وقد يستغرق وقتاً في الفيديوهات الطويلة. اترك الصفحة مفتوحة.' }));
   $('list').after(box);
 
-  // أصغر جودة حجمها أكبر من المطلوب: تحميل أقل وضغط أسرع
-  function pickSource(target) {
+  // ترتيب المصادر: 720p و1080p أولاً، ثم الأقل، و4K آخر خيار لأنه ثقيل
+  function sources(target) {
     const { variants, duration } = post.videos[video];
-    const bigger = variants.filter(v => v.bitrate && v.bitrate * duration / 8 > target * MB);
-    return bigger.at(-1) || variants[0];
+    const small = v => v.bitrate && duration && v.bitrate * duration / 8 < target * MB ? 1 : 0;
+    const rank = v => !v.quality ? 5000 : v.quality > 1080 ? 20000 + v.quality : v.quality >= 720 ? v.quality : 10000 - v.quality;
+    return [...variants].sort((a, b) => small(a) - small(b) || rank(a) - rank(b));
+  }
+
+  // إعادة المحاولة لو رد السيرفر بخطأ مؤقت
+  async function retryFetch(url, options) {
+    for (let attempt = 1; ; attempt++) {
+      const res = await fetch(url, options);
+      if (res.status < 500 || attempt === 4) return res;
+      await new Promise(r => setTimeout(r, attempt * 1500));
+    }
   }
 
   start.onclick = async () => {
@@ -24,7 +34,6 @@
     if (!('VideoEncoder' in window)) return fail('متصفحك لا يدعم الضغط. استخدم أحدث إصدار من Chrome.');
     const target = Number(size.value);
     const controller = job = new AbortController();
-    const source = pickSource(target);
     const name = `x-${post.id}-${video + 1}-${target}MB.mp4`;
     const portrait = $('player').videoHeight > $('player').videoWidth;
     let wake = null;
@@ -34,15 +43,26 @@
     status.textContent = 'جاري تجهيز أداة الضغط...';
     try {
       const M = await import(LIB);
-      const input = new M.Input({ source: new M.UrlSource(new URL(proxy(source), location.href).href), formats: M.ALL_FORMATS });
-      const duration = await input.computeDuration();
+      let input, source, duration, lastError;
+      for (const candidate of sources(target)) {
+        try {
+          const url = new URL(proxy(candidate), location.href).href;
+          input = new M.Input({ source: new M.UrlSource(url, { fetchFn: retryFetch }), formats: M.ALL_FORMATS });
+          duration = await input.computeDuration();
+          source = candidate;
+          break;
+        } catch (e) { lastError = e; }
+        if (controller.signal.aborted) return;
+      }
+      if (!source) throw new Error('تعذر جلب ملف الفيديو من X (' + lastError?.message.split(': ').pop() + ')');
       // نترك هامش 7% حتى لا يتجاوز الملف الحجم المطلوب
       const bitrate = Math.floor(target * MB * 8 * 0.93 / duration - AUDIO);
       if (bitrate < 100000) {
         const min = Math.ceil((100000 + AUDIO) * duration / 8 / 0.93 / MB);
         throw new Error(`الفيديو طويل جداً على هذا الحجم، أقل حجم مناسب حوالي ${min} MB`);
       }
-      if (source.bitrate && bitrate >= source.bitrate) throw new Error('الفيديو أصغر من هذا الحجم بالفعل، حمّله مباشرة');
+      const top = Math.max(...post.videos[video].variants.map(v => v.bitrate));
+      if (top && bitrate >= top) throw new Error('الفيديو أصغر من هذا الحجم بالفعل، حمّله مباشرة');
 
       let side = bitrate > 2500000 ? 1080 : bitrate > 1200000 ? 720 : bitrate > 600000 ? 480 : bitrate > 250000 ? 360 : 240;
       if (source.quality) side = Math.min(side, source.quality - source.quality % 2);
