@@ -20,6 +20,9 @@ function variants(list) {
     .sort((a, b) => b.quality - a.quality || b.bitrate - a.bitrate);
 }
 
+// رابط البث المقسّم (HLS) إن وجد
+const hlsOf = list => list.map(v => v?.url || v?.src).find(u => u?.startsWith('https://video.twimg.com/') && /\.m3u8(\?|$)/.test(u));
+
 const clean = videos => videos.filter(v => v.variants.length);
 
 const sources = [
@@ -30,6 +33,7 @@ const sources = [
       author: t.author?.name, handle: t.author?.screen_name, text: t.text,
       videos: clean((t.media?.videos || []).map(m => ({
         thumbnail: m.thumbnail_url, duration: m.duration,
+        hls: hlsOf([...(m.variants || []), ...(m.formats || []), m]),
         variants: variants([...(m.variants || []), ...(m.formats || []), m])
       })))
     };
@@ -51,6 +55,7 @@ const sources = [
       author: d.user?.name, handle: d.user?.screen_name, text: d.text,
       videos: clean((d.mediaDetails || []).filter(m => m.video_info).map(m => ({
         thumbnail: m.media_url_https, duration: (m.video_info.duration_millis || 0) / 1000,
+        hls: hlsOf(m.video_info.variants || []),
         variants: variants(m.video_info.variants || [])
       })))
     };
@@ -61,19 +66,36 @@ export async function GET(request) {
   const id = new URL(request.url).searchParams.get('id') || '';
   if (!/^\d{1,25}$/.test(id)) return Response.json({ error: 'رابط غير صحيح.' }, { status: 400 });
 
-  let reached = false;
-  for (const source of sources) {
-    try {
-      const post = await source(id);
-      reached = true;
-      if (post.videos.length) {
-        return Response.json({ id, ...post }, { headers: { 'Cache-Control': 's-maxage=300' } });
-      }
-    } catch (e) {
-      console.error('source failed:', e.message);
-    }
+  // نسأل كل المصادر معاً وندمج الجودات، فقد يعرض مصدر جودات لا يعرضها غيره
+  const results = await Promise.allSettled(sources.map(source => source(id)));
+  const posts = results.filter(r => r.status === 'fulfilled').map(r => r.value);
+  results.filter(r => r.status === 'rejected').forEach(r => console.error('source failed:', r.reason.message));
+
+  const found = posts.filter(p => p.videos.length).sort((a, b) => b.videos.length - a.videos.length);
+  if (!found.length) {
+    return posts.length
+      ? Response.json({ error: 'لا يوجد فيديو في هذا المنشور.' }, { status: 404 })
+      : Response.json({ error: 'تعذر جلب المنشور. تأكد أن الحساب عام ثم حاول مجدداً.' }, { status: 502 });
   }
-  return reached
-    ? Response.json({ error: 'لا يوجد فيديو في هذا المنشور.' }, { status: 404 })
-    : Response.json({ error: 'تعذر جلب المنشور. تأكد أن الحساب عام ثم حاول مجدداً.' }, { status: 502 });
+
+  // معرّف الملف داخل رابط X لمطابقة نفس الفيديو بين المصادر
+  const mediaKey = url => url.match(/video\.twimg\.com\/[^/]+\/(\d+)\//)?.[1];
+  const post = found[0];
+  post.videos = post.videos.map((video, index) => {
+    const key = mediaKey(video.variants[0].url);
+    const same = found.slice(1).map(p => key
+      ? p.videos.find(v => mediaKey(v.variants[0].url) === key)
+      : p.videos.length === post.videos.length ? p.videos[index] : null).filter(Boolean);
+    const all = [video, ...same].flatMap(v => v.variants);
+    const seen = new Set();
+    return {
+      ...video,
+      hls: [video, ...same].find(v => v.hls)?.hls,
+      duration: video.duration || same.find(v => v.duration)?.duration || 0,
+      variants: all
+        .sort((a, b) => b.quality - a.quality || b.bitrate - a.bitrate)
+        .filter(v => { const k = v.quality || v.url; return !seen.has(k) && seen.add(k); })
+    };
+  });
+  return Response.json({ id, ...post }, { headers: { 'Cache-Control': 's-maxage=300' } });
 }
