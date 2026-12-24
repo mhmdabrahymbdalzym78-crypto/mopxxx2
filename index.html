@@ -35,7 +35,22 @@
 
   <section id="result" class="card result" hidden>
     <div class="player-col">
-      <video id="player" controls playsinline preload="metadata"></video>
+      <div id="box">
+        <video id="player" playsinline preload="metadata"></video>
+        <div class="controls" dir="ltr">
+          <input id="seek" type="range" min="0" max="1000" value="0" aria-label="موضع الفيديو">
+          <div class="bar">
+            <button id="playBtn" aria-label="تشغيل">▶</button>
+            <button id="back" aria-label="رجوع 10 ثوان">−10</button>
+            <button id="fwd" aria-label="تقديم 10 ثوان">+10</button>
+            <span id="time">0:00 / 0:00</span>
+            <button id="mute" aria-label="الصوت">🔊</button>
+            <select id="quality" aria-label="الجودة"></select>
+            <select id="speed" aria-label="السرعة"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+            <button id="full" aria-label="ملء الشاشة">⛶</button>
+          </div>
+        </div>
+      </div>
       <div id="tabs" class="chips"></div>
     </div>
     <div class="info">
@@ -69,6 +84,8 @@
   </section>
 </main>
 <footer>X-Stream — موقع مستقل غير تابع لمنصة X</footer>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
 <script src="app.js"></script>
+<script src="player.js"></script>
 </body>
 </html>

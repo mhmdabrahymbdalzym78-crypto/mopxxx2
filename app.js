@@ -1,6 +1,8 @@
 const $ = id => document.getElementById(id);
 const KEY = 'xstream_v3';
-let post, video = 0, current = 0;
+let post, video = 0, current = 0, hls = null;
+const stopHls = () => { hls?.destroy(); hls = null; };
+const canStream = () => window.Hls?.isSupported() || $('player').canPlayType('application/vnd.apple.mpegurl');
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -27,6 +29,7 @@ async function load(id) {
   $('msg').hidden = true;
   $('result').hidden = true;
   $('player').pause();
+  stopHls();
   $('skeleton').hidden = false;
   $('go').disabled = true;
   try {
@@ -55,7 +58,7 @@ function showVideo(i) {
   $('tabs').replaceChildren(...(post.videos.length > 1 ? post.videos.map((_, n) =>
     el('button', { textContent: 'فيديو ' + (n + 1), className: n === i ? 'on' : '', onclick: () => showVideo(n) })) : []));
   $('player').poster = item.thumbnail || '';
-  play(0, false);
+  play(item.hls && canStream() ? -1 : 0, false); // -1 = بث تلقائي
 }
 
 function play(i, resume) {
@@ -64,26 +67,38 @@ function play(i, resume) {
   const wasPlaying = resume && !player.paused;
   current = i;
   player.dataset.proxied = '';
-  player.src = post.videos[video].variants[i].url;
   player.onloadedmetadata = () => {
     player.currentTime = time;
     if (wasPlaying) player.play().catch(() => {});
   };
+  stopHls();
+  const item = post.videos[video];
+  if (i >= 0) player.src = item.variants[i].url;
+  else if (window.Hls?.isSupported()) {
+    // يحمّل حوالي 30 ثانية للأمام فقط، ويغير الجودة حسب سرعة النت
+    hls = new Hls({ maxBufferLength: 30, maxMaxBufferLength: 30, backBufferLength: 30, capLevelToPlayerSize: true });
+    hls.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) play(0, true); });
+    hls.loadSource(item.hls);
+    hls.attachMedia(player);
+  } else player.src = item.hls; // آيفون يدعم البث مباشرة
   renderList();
 }
 
 function renderList() {
   const { variants, duration } = post.videos[video];
+  $('quality').replaceChildren(...variants.map((v, i) => el('option', { value: i, textContent: label(v), selected: i === current })));
+  if (post.videos[video].hls && canStream()) $('quality').prepend(el('option', { value: -1, textContent: 'تلقائي', selected: current === -1 }));
   $('list').replaceChildren(...variants.map((v, i) => {
     const size = v.bitrate && duration ? `~${(v.bitrate * duration / 8388608).toFixed(1)} MB` : 'MP4';
     const pick = el('button', { className: 'pick', onclick: () => play(i, true) }, label(v), el('small', { textContent: size + ' • اضغط للمشاهدة' }));
-    return el('li', { className: i === current ? 'on' : '' }, pick, el('a', { className: 'dl', href: proxy(v), textContent: 'تحميل', download: '' }));
+    return el('li', { className: i === current ? 'on' : '' }, pick, el('button', { className: 'dl', textContent: 'تحميل', onclick: () => download(v) }));
   }));
 }
 
 // لو رفض سيرفر X التشغيل المباشر نشغّل الفيديو عبر سيرفرنا
 $('player').onerror = () => {
   const player = $('player');
+  if (post && current < 0) return play(0, true); // فشل البث: نرجع للملف العادي
   if (!post || player.dataset.proxied) return fail('تعذر تشغيل الفيديو، جرّب جودة أخرى.');
   player.dataset.proxied = '1';
   player.src = proxy(post.videos[video].variants[current], true);
@@ -113,3 +128,75 @@ $('paste').onclick = async () => {
 };
 $('clear').onclick = () => { try { localStorage.removeItem(KEY); } catch {} renderHistory(); };
 renderHistory();
+
+/* ---------- تحميل الفيديوهات الكبيرة على أجزاء ---------- */
+const CHUNK = 4 * 1024 * 1024; // كل طلب صغير فلا يصل إلى حد مدة السيرفر
+let job = null;
+
+const bar = el('progress', { max: 100, value: 0 });
+const status = el('span');
+const cancel = el('button', { className: 'ghost', textContent: 'إلغاء', onclick: () => job?.abort() });
+const panel = el('div', { className: 'card', hidden: true }, status, bar, cancel);
+panel.style.cssText = 'position:fixed;bottom:12px;inset-inline:12px;z-index:9;display:grid;gap:8px;background:#141426';
+bar.style.width = '100%';
+document.body.append(panel);
+
+async function getPart(url, start, signal) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { Range: `bytes=${start}-${start + CHUNK - 1}` }, signal });
+      if (res.status !== 206) throw new Error('HTTP ' + res.status);
+      const total = Number(res.headers.get('content-range')?.split('/')[1]);
+      const data = await res.arrayBuffer();
+      if (!total || data.byteLength !== Math.min(CHUNK, total - start)) throw new Error('جزء ناقص');
+      return { data, total };
+    } catch (e) {
+      if (signal.aborted || attempt === 4) throw e;
+      await new Promise(r => setTimeout(r, attempt * 1500)); // إعادة المحاولة عند انقطاع النت
+    }
+  }
+}
+
+async function download(v) {
+  if (job) return fail('انتظر انتهاء التحميل الحالي أو ألغه.');
+  const controller = job = new AbortController();
+  const url = proxy(v);
+  const name = `x-${post.id}-${video + 1}-${label(v)}.mp4`;
+  let file = null;
+  $('msg').hidden = true;
+  try {
+    // على الكمبيوتر (Chrome/Edge) نكتب مباشرة على القرص بدون استهلاك الذاكرة
+    if (window.showSaveFilePicker) {
+      const handle = await showSaveFilePicker({ suggestedName: name });
+      file = await handle.createWritable();
+    }
+    panel.hidden = false;
+    bar.value = 0;
+    status.textContent = 'جاري بدء التحميل...';
+    const parts = [];
+    let start = 0, total = 1;
+    while (start < total) {
+      const part = await getPart(url, start, controller.signal);
+      total = part.total;
+      if (file) await file.write(part.data);
+      else parts.push(new Blob([part.data]));
+      start += part.data.byteLength;
+      bar.value = start / total * 100;
+      status.textContent = `${Math.floor(bar.value)}% — ${(start / 1048576).toFixed(1)} من ${(total / 1048576).toFixed(1)} MB (لا تغلق الصفحة)`;
+    }
+    if (file) await file.close();
+    else {
+      const href = URL.createObjectURL(new Blob(parts, { type: 'video/mp4' }));
+      el('a', { href, download: name }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 600000);
+    }
+    status.textContent = 'اكتمل التحميل ✓';
+    setTimeout(() => { if (!job) panel.hidden = true; }, 4000);
+  } catch (e) {
+    await file?.abort().catch(() => {});
+    panel.hidden = true;
+    if (e.name !== 'AbortError') fail('توقف التحميل: ' + e.message + '. حاول مرة أخرى أو اختر جودة أقل.');
+  } finally {
+    job = null;
+  }
+}
