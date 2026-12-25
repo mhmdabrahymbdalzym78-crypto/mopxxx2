@@ -1,7 +1,9 @@
-// GET /api/download?url=...&name=...  => يمرر ملف الفيديو من سيرفر X (بث بدون حد 4.5MB)
-// السيرفرات المسموح بالتحميل منها فقط
+// GET /api/download?url=...&name=... => يمرر ملفات الفيديو من نطاقات مسموحة فقط
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const allowed = u => u.protocol === 'https:' && (
   (u.hostname === 'video.twimg.com' && u.pathname.endsWith('.mp4')) ||
+  /(^|\.)googlevideo\.com$/.test(u.hostname) ||
+  /(^|\.)phncdn\.com$/.test(u.hostname) ||
   /(^|\.)(tikwm\.com|tiktokcdn\.com|tiktokcdn-us\.com|tiktokcdn-eu\.com|tiktokv\.com)$/.test(u.hostname));
 
 export async function GET(request) {
@@ -14,11 +16,14 @@ export async function GET(request) {
   }
 
   const range = request.headers.get('range');
+  const requestHeaders = { 'User-Agent': UA };
+  if (range) requestHeaders.Range = range;
+  if (/(^|\.)phncdn\.com$/.test(target.hostname)) requestHeaders.Referer = 'https://www.pornhub.com/';
   let upstream;
   try {
     // نتابع التحويلات يدوياً ونفحص كل رابط
     for (let hop = 0; hop < 4; hop++) {
-      upstream = await fetch(target, { headers: range ? { Range: range } : {}, redirect: 'manual' });
+      upstream = await fetch(target, { headers: requestHeaders, redirect: 'manual' });
       const next = upstream.headers.get('location');
       if (upstream.status < 300 || upstream.status > 399 || !next) break;
       target = new URL(next, target);

@@ -12,21 +12,45 @@ const el = (tag, props = {}, ...children) => {
 const fail = text => { $('msg').textContent = text; $('msg').hidden = false; };
 
 function parseId(value) {
+  const raw = String(value || '').trim();
+  if (/^\d{1,25}$/.test(raw)) return { api: '/api/video?id=' + raw, ref: raw };
   try {
-    const u = new URL(/^https?:/i.test(value) ? value : 'https://' + value);
-    if (/(^|\.)tiktok\.com$/i.test(u.hostname)) { u.protocol = 'https:'; return u.href; }
-    if (!/^(www\.|mobile\.)?(x|twitter|fxtwitter|vxtwitter|fixupx)\.com$/i.test(u.hostname)) return null;
-    return u.pathname.match(/\/status(?:es)?\/(\d+)/)?.[1] || null;
+    const u = new URL(/^https?:/i.test(raw) ? raw : 'https://' + raw);
+    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, '');
+
+    if (host === 'youtu.be') {
+      const id = u.pathname.split('/')[1]?.slice(0, 11);
+      return /^[\w-]{11}$/.test(id || '') ? { api: '/api/youtube?id=' + id, ref: 'https://www.youtube.com/watch?v=' + id } : null;
+    }
+    if (/(^|\.)(youtube\.com|youtube-nocookie\.com)$/.test(host)) {
+      const id = u.searchParams.get('v') || u.pathname.match(/\/(?:shorts|embed|live|v)\/([\w-]{11})/)?.[1];
+      return /^[\w-]{11}$/.test(id || '') ? { api: '/api/youtube?id=' + id, ref: 'https://www.youtube.com/watch?v=' + id } : null;
+    }
+    if (/(^|\.)pornhub\.com$/.test(host)) {
+      const key = u.searchParams.get('viewkey') || u.pathname.match(/\/(?:embed|view_video)\/?([a-z]+\d+)/i)?.[1];
+      if (!key || !/^[a-z0-9_-]{6,64}$/i.test(key)) return null;
+      const ref = 'https://www.pornhub.com/view_video.php?viewkey=' + key;
+      return { api: '/api/pornhub?url=' + encodeURIComponent(ref), ref };
+    }
+    if (/(^|\.)tiktok\.com$/.test(host)) {
+      u.protocol = 'https:';
+      return { api: '/api/tiktok?url=' + encodeURIComponent(u.href), ref: u.href };
+    }
+    if (!/^(x|twitter|fxtwitter|vxtwitter|fixupx)\.com$/.test(host)) return null;
+    const id = u.pathname.match(/\/status(?:es)?\/(\d+)/)?.[1];
+    return id ? { api: '/api/video?id=' + id, ref: id } : null;
   } catch { return null; }
 }
 
 const proxy = (v, inline) => {
-  const name = `x-${post.id}-${video + 1}-${v.quality || 'hd'}p`;
+  const name = `${post.id}-${video + 1}-${label(v)}`;
   return `/api/download?url=${encodeURIComponent(v.url)}&name=${name}${inline ? '&inline=1' : ''}`;
 };
-const label = v => v.name || v.quality ? v.quality + 'p' : 'الأصلية';
+const label = v => v.name || (v.quality ? v.quality + 'p' : 'الأصلية');
 
-async function load(id) {
+async function load(value) {
+  const parsed = parseId(value);
+  if (!parsed) return fail('أدخل رابط فيديو صحيح من X أو يوتيوب أو تيك توك أو بورنهاب.');
   $('msg').hidden = true;
   $('result').hidden = true;
   $('player').pause();
@@ -34,11 +58,12 @@ async function load(id) {
   $('skeleton').hidden = false;
   $('go').disabled = true;
   try {
-    const res = await fetch(id.startsWith('https:') ? '/api/tiktok?url=' + encodeURIComponent(id) : '/api/video?id=' + id);
+    const res = await fetch(parsed.api);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) throw new Error(data?.error || `السيرفر لا يعمل (خطأ ${res.status}). تأكد من رفع مجلد api.`);
     post = data;
-    $('author').textContent = post.author || 'مستخدم X';
+    post.ref = post.ref || parsed.ref;
+    $('author').textContent = post.author || 'مستخدم';
     $('handle').textContent = post.handle ? '@' + post.handle : '';
     $('text').textContent = post.text || '';
     $('result').hidden = false;
@@ -108,7 +133,7 @@ $('player').onerror = () => {
 const history_ = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 function remember() {
   const item = { id: post.id, ref: post.ref, author: post.author, thumb: post.videos[0].thumbnail };
-  try { localStorage.setItem(KEY, JSON.stringify([item, ...history_().filter(h => h.id !== item.id)].slice(0, 6))); } catch {}
+  try { localStorage.setItem(KEY, JSON.stringify([item, ...history_().filter(h => !(h.ref === item.ref || (!h.ref && h.id === item.id)))].slice(0, 6))); } catch {}
   renderHistory();
 }
 function renderHistory() {
@@ -120,8 +145,7 @@ function renderHistory() {
 
 $('form').onsubmit = e => {
   e.preventDefault();
-  const id = parseId($('url').value.trim());
-  id ? load(id) : fail('أدخل رابط فيديو صحيح من X أو تيك توك.');
+  load($('url').value);
 };
 $('paste').onclick = async () => {
   try { $('url').value = await navigator.clipboard.readText(); $('form').requestSubmit(); }
