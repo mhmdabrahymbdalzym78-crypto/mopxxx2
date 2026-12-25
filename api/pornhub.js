@@ -37,7 +37,7 @@ async function fetchWithCookies(url, cookieJar, accept = 'text/html,application/
     'User-Agent': UA,
     Accept: accept,
     'Accept-Language': 'en-US,en;q=0.9',
-    Referer: 'https://www.pornhub.com/',
+    Referer: 'https://www.xnxx-arabic.com/',
   };
   if (cookieJar.value) headers.Cookie = cookieJar.value;
 
