@@ -14,6 +14,7 @@ const fail = text => { $('msg').textContent = text; $('msg').hidden = false; };
 function parseId(value) {
   try {
     const u = new URL(/^https?:/i.test(value) ? value : 'https://' + value);
+    if (/(^|\.)tiktok\.com$/i.test(u.hostname)) { u.protocol = 'https:'; return u.href; }
     if (!/^(www\.|mobile\.)?(x|twitter|fxtwitter|vxtwitter|fixupx)\.com$/i.test(u.hostname)) return null;
     return u.pathname.match(/\/status(?:es)?\/(\d+)/)?.[1] || null;
   } catch { return null; }
@@ -23,7 +24,7 @@ const proxy = (v, inline) => {
   const name = `x-${post.id}-${video + 1}-${v.quality || 'hd'}p`;
   return `/api/download?url=${encodeURIComponent(v.url)}&name=${name}${inline ? '&inline=1' : ''}`;
 };
-const label = v => v.quality ? v.quality + 'p' : 'الأصلية';
+const label = v => v.name || v.quality ? v.quality + 'p' : 'الأصلية';
 
 async function load(id) {
   $('msg').hidden = true;
@@ -33,7 +34,7 @@ async function load(id) {
   $('skeleton').hidden = false;
   $('go').disabled = true;
   try {
-    const res = await fetch('/api/video?id=' + id);
+    const res = await fetch(id.startsWith('https:') ? '/api/tiktok?url=' + encodeURIComponent(id) : '/api/video?id=' + id);
     const data = await res.json().catch(() => null);
     if (!res.ok || !data) throw new Error(data?.error || `السيرفر لا يعمل (خطأ ${res.status}). تأكد من رفع مجلد api.`);
     post = data;
@@ -106,21 +107,21 @@ $('player').onerror = () => {
 
 const history_ = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
 function remember() {
-  const item = { id: post.id, author: post.author, thumb: post.videos[0].thumbnail };
+  const item = { id: post.id, ref: post.ref, author: post.author, thumb: post.videos[0].thumbnail };
   try { localStorage.setItem(KEY, JSON.stringify([item, ...history_().filter(h => h.id !== item.id)].slice(0, 6))); } catch {}
   renderHistory();
 }
 function renderHistory() {
   const items = history_();
   $('historyBox').hidden = !items.length;
-  $('history').replaceChildren(...items.map(h => el('button', { onclick: () => load(h.id) },
+  $('history').replaceChildren(...items.map(h => el('button', { onclick: () => load(h.ref || h.id) },
     el('img', { src: h.thumb || '', alt: '' }), el('span', { textContent: h.author || 'فيديو' }))));
 }
 
 $('form').onsubmit = e => {
   e.preventDefault();
   const id = parseId($('url').value.trim());
-  id ? load(id) : fail('أدخل رابط منشور صحيح يحتوي على /status/');
+  id ? load(id) : fail('أدخل رابط فيديو صحيح من X أو تيك توك.');
 };
 $('paste').onclick = async () => {
   try { $('url').value = await navigator.clipboard.readText(); $('form').requestSubmit(); }
