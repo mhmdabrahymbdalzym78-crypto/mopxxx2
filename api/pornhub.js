@@ -1,342 +1,442 @@
-```js
-// GET /api/pornhub?url=...  => بيانات فيديو من بورنهاب
+// GET /api/pornhub?url=... => بيانات فيديو متاح لك الوصول إليه
 export const maxDuration = 60;
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
 const ORIGIN = 'https://www.pornhub.com';
-const KEY_RE = /^[a-z0-9_-]{5,64}$/i;
-const ALLOWED = /(^|\.)(pornhub\.(com|org)|phncdn\.com|phprcdn\.com)$/i;
-const BUDGET = 18000;
-const FANOUT = 3;
+const KEY = /^[a-z0-9_-]{5,64}$/i;
+const PH_HOST = /(^|\.)pornhub\.(com|org)$/i;
+const CDN_HOST = /(^|\.)phncdn\.com$/i;
 
 const fail = (error, status, details) =>
   Response.json(details ? { error, details } : { error }, { status });
 
 function keyOf(value) {
   const raw = String(value || '').trim();
-  if (KEY_RE.test(raw)) return raw;
+
+  if (KEY.test(raw)) return raw;
+
   try {
-    const u = new URL(raw);
-    if (!/(^|\.)pornhub\.(com|org)$/i.test(u.hostname)) return null;
-    const key = (
-      u.searchParams.get('viewkey') ||
-      u.pathname.match(/\/(?:embed|view_video(?:\.php)?)\/?([a-z0-9_-]{5,64})/i)?.[1] ||
-      ''
-    ).trim();
-    return KEY_RE.test(key) ? key : null;
+    const url = new URL(raw);
+
+    if (!PH_HOST.test(url.hostname)) return null;
+
+    const key =
+      url.searchParams.get('viewkey') ||
+      url.pathname.match(
+        /\/(?:embed|view_video(?:\.php)?)\/?([a-z0-9_-]{5,64})/i
+      )?.[1] ||
+      '';
+
+    return KEY.test(key.trim()) ? key.trim() : null;
   } catch {
     return null;
   }
 }
 
-function safeUrl(raw, base) {
-  if (typeof raw !== 'string' || !raw) return null;
+/* ---------- كوكيز مشتركة بين الطلبات ---------- */
+const jar = { value: '' };
+
+function storeCookies(res) {
+  const list =
+    res.headers.getSetCookie?.() ||
+    [res.headers.get('set-cookie') || ''];
+
+  const pairs = list.flatMap(cookie =>
+    cookie.split(/,(?=\s*[^;=]+=[^;=]+)/)
+  );
+
+  if (!pairs.length) return;
+
+  const merged = new Map();
+
+  for (const pair of `${jar.value}; ${pairs
+    .map(item => item.split(';')[0])
+    .join('; ')}`.split('; ')) {
+    const at = pair.indexOf('=');
+    if (at > 0) merged.set(pair.slice(0, at), pair.slice(at + 1));
+  }
+
+  jar.value = [...merged]
+    .map(([key, value]) => `${key}=${value}`)
+    .join('; ');
+}
+
+function isAllowedHost(hostname) {
+  return (
+    hostname === 'pornhub.com' ||
+    hostname === 'www.pornhub.com' ||
+    PH_HOST.test(hostname) ||
+    CDN_HOST.test(hostname)
+  );
+}
+
+async function get(url, accept = 'text/html,application/xhtml+xml', depth = 0) {
+  if (depth > 5) throw new Error('تجاوز عدد إعادة التوجيه المسموح');
+
+  let parsed;
+
   try {
-    const cleaned = raw
-      .replace(/\\\//g, '/')
-      .replace(/\\u0026/g, '&')
-      .replace(/&amp;/g, '&')
-      .replace(/\\/g, '');
-    const u = new URL(cleaned, base || ORIGIN);
-    return u.protocol === 'https:' && ALLOWED.test(u.hostname) ? u.href : null;
+    parsed = new URL(url);
   } catch {
-    return null;
+    throw new Error('رابط غير صالح');
   }
-}
 
-const left = (ctx) => Math.max(1500, ctx.deadline - Date.now());
-
-function storeCookies(res, jar) {
-  const lines = res.headers.getSetCookie?.() || [res.headers.get('set-cookie') || ''];
-  for (const m of lines.join('\n').matchAll(/(?:^|[\n,])\s*([^=;,\s]+)=([^;,\n]*)/g)) {
-    if (m[1]) jar.set(m[1].trim(), m[2].trim());
+  if (parsed.protocol !== 'https:' || !isAllowedHost(parsed.hostname)) {
+    throw new Error('نطاق غير مسموح');
   }
-}
 
-async function get(url, ctx, accept = 'text/html,application/xhtml+xml', referer) {
   const headers = {
     'User-Agent': UA,
     Accept: accept,
     'Accept-Language': 'en-US,en;q=0.9',
-    'Sec-Fetch-Dest': 'document',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Site': referer ? 'same-origin' : 'none',
+    Referer: ORIGIN + '/',
+    Origin: ORIGIN
   };
-  if (referer) headers.Referer = referer;
-  const cookie = [...ctx.jar].map(([k, v]) => `${k}=${v}`).join('; ');
-  if (cookie) headers.Cookie = cookie;
 
-  const res = await fetch(url, {
+  if (jar.value) headers.Cookie = jar.value;
+
+  const res = await fetch(parsed.href, {
     headers,
-    redirect: 'follow',
-    signal: AbortSignal.timeout(left(ctx)),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(9000)
   });
-  storeCookies(res, ctx.jar);
+
+  storeCookies(res);
+
+  if (res.status >= 300 && res.status < 400) {
+    const location = res.headers.get('location');
+    if (!location) throw new Error('إعادة توجيه بلا وجهة');
+
+    const target = new URL(location, parsed);
+
+    if (
+      target.protocol !== 'https:' ||
+      !isAllowedHost(target.hostname)
+    ) {
+      throw new Error('إعادة توجيه إلى نطاق غير مسموح');
+    }
+
+    return get(target.href, accept, depth + 1);
+  }
+
   if (!res.ok) throw new Error('HTTP ' + res.status);
+
   return res;
 }
 
-const num = (v) => {
-  if (Array.isArray(v)) {
-    return Math.max(0, ...v.map((x) => parseInt(x, 10) || 0));
+/* ---------- أدوات قراءة ---------- */
+const num = value => {
+  if (Array.isArray(value)) {
+    const numbers = value.map(item => parseInt(item, 10) || 0);
+    return Math.max(0, ...numbers);
   }
-  const n = parseInt(String(v ?? ''), 10);
-  return Number.isFinite(n) ? n : 0;
+
+  const number = parseInt(String(value ?? ''), 10);
+  return Number.isFinite(number) ? number : 0;
 };
 
-const expired = (url) => {
-  const hex = url.match(/[?&]validto=([0-9a-f]+)/i)?.[1];
-  return hex ? parseInt(hex, 16) * 1000 < Date.now() + 30_000 : false;
+const clean = value => {
+  if (typeof value !== 'string' || !value) return '';
+
+  let output = value
+    .replace(/\\\//g, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/&amp;/g, '&')
+    .trim();
+
+  if (output.startsWith('//')) output = 'https:' + output;
+  else if (output.startsWith('/')) output = ORIGIN + output;
+
+  return output;
 };
 
+function safeMediaUrl(value) {
+  const raw = clean(value);
+  if (!raw) return '';
+
+  try {
+    const url = new URL(raw);
+
+    if (url.protocol !== 'https:') return '';
+    if (!CDN_HOST.test(url.hostname)) return '';
+
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
+// يقتطع قوساً متوازناً من نص كبير مع تجاهل ما داخل النصوص
 function balanced(text, from, open, close) {
   const start = text.indexOf(open, from);
   if (start < 0) return null;
-  let depth = 0,
-    quote = '',
-    escaped = false;
+
+  let depth = 0;
+  let quote = '';
+  let escaped = false;
+
   for (let i = start; i < text.length; i++) {
-    const ch = text[i];
+    const char = text[i];
+
     if (quote) {
       if (escaped) escaped = false;
-      else if (ch === '\\') escaped = true;
-      else if (ch === quote) quote = '';
+      else if (char === '\\') escaped = true;
+      else if (char === quote) quote = '';
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === '`') {
-      quote = ch;
+
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
       continue;
     }
-    if (ch === open) depth++;
-    else if (ch === close && --depth === 0) return text.slice(start, i + 1);
+
+    if (char === open) depth++;
+    else if (char === close) {
+      depth--;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
   }
+
   return null;
 }
 
-async function pool(items, limit, fn) {
-  const out = new Array(items.length);
-  let cursor = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (cursor < items.length) {
-        const i = cursor++;
-        out[i] = await fn(items[i]);
-      }
-    })
-  );
-  return out;
+function parseObject(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return JSON.parse(raw.replace(/,\s*([}\]])/g, '$1'));
+  }
 }
 
-const meta = (html, name) =>
-  html.match(new RegExp(`<meta[^>]+(?:property|name)="${name}"[^>]+content="([^"]*)"`, 'i'))?.[1] || '';
+const meta = (html, name) => {
+  const tags = html.match(/<meta\b[^>]*>/gi) || [];
 
-const field = (slice, name) => {
-  const m = slice.match(new RegExp(`"${name}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`));
-  if (!m) return '';
-  try {
-    return JSON.parse(`"${m[1]}"`);
-  } catch {
-    return m[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
-  }
-};
+  for (const tag of tags) {
+    const key =
+      tag.match(/\b(?:property|name)\s*=\s*["']([^"']+)["']/i)?.[1];
+    const value =
+      tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i)?.[1];
 
-const qualityOf = (url) => Number(url.match(/_(\d{3,4})P[_.]/i)?.[1]) || 0;
-
-async function resolve(defs, ctx, referer) {
-  const out = [];
-  const remote = [];
-
-  for (const m of defs) {
-    if (!m || typeof m !== 'object') continue;
-
-    const fmt = String(m.format || '').toLowerCase();
-    const isMp4 = !fmt || fmt === 'mp4';
-    const isHls = fmt === 'hls';
-
-    if (!isMp4 && !isHls) continue;
-
-    const direct = safeUrl(m.videoUrl);
-    if (direct) {
-      out.push({
-        url: direct,
-        quality: num(m.quality),
-        bitrate: num(m.bitrate),
-        format: isHls ? 'hls' : 'mp4',
-      });
-    } else {
-      const link = safeUrl(m.remoteUrl || m.url || (m.remote ? m.videoUrl : null));
-      if (link) remote.push(link);
+    if (key?.toLowerCase() === name.toLowerCase() && value != null) {
+      return value
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&');
     }
   }
 
-  const lists = await pool(remote, FANOUT, async (link) => {
-    try {
-      const res = await get(link, ctx, 'application/json, text/plain, */*', referer);
-      const text = await res.text();
+  return '';
+};
+
+const qualityOf = url =>
+  Number(url.match(/_(\d{3,4})P[_.]/i)?.[1]) || 0;
+
+/* ---------- استخراج الجودات ---------- */
+async function resolve(definitions) {
+  const output = [];
+  const remoteLinks = [];
+
+  for (const item of definitions) {
+    if (!item || typeof item !== 'object') continue;
+    if (!/mp4/i.test(String(item.format || 'mp4'))) continue;
+
+    const directUrl = safeMediaUrl(item.videoUrl);
+    const remoteUrl = safeMediaUrl(item.remoteUrl || item.url);
+
+    if (directUrl) {
+      output.push({
+        url: directUrl,
+        quality: num(item.quality),
+        bitrate: num(item.bitrate)
+      });
+    } else if (remoteUrl) {
+      remoteLinks.push(remoteUrl);
+    }
+  }
+
+  const lists = await Promise.all(
+    remoteLinks.map(async link => {
       try {
-        const items = JSON.parse(text);
+        const response = await get(
+          link,
+          'application/json, text/plain, */*'
+        );
+        const items = await response.json();
         return Array.isArray(items) ? items : [];
       } catch {
         return [];
       }
-    } catch (e) {
-      ctx.notes.push('remote: ' + e.message);
-      return [];
-    }
-  });
+    })
+  );
 
   for (const items of lists) {
     for (const item of items) {
-      const url = safeUrl(item?.videoUrl);
+      const url = safeMediaUrl(item?.videoUrl);
+
       if (url) {
-        out.push({
+        output.push({
           url,
           quality: num(item.quality),
-          bitrate: num(item.bitrate),
-          format: 'mp4',
+          bitrate: num(item.bitrate)
         });
       }
     }
   }
-  return out;
+
+  return output;
 }
 
-async function read(html, ctx, pageUrl) {
-  if (html.length < 2500) throw new Error('صفحة قصيرة (تحقّق أو حظر)');
+function scrapeUrls(html) {
+  const matches =
+    html.match(/https?:\/\/[^"'\\\s]+?\.mp4[^"'\\\s]*/gi) || [];
 
-  let info = null;
+  return matches
+    .map(raw => {
+      const url = safeMediaUrl(raw);
+      return url
+        ? { url, quality: qualityOf(url), bitrate: 0 }
+        : null;
+    })
+    .filter(Boolean);
+}
+
+async function read(html) {
+  if (html.length < 2000) throw new Error('صفحة قصيرة');
+
   let found = [];
+  let info = {};
 
-  const at = html.search(/flashvars_\w+\s*=\s*\{/);
-  if (at >= 0) {
-    const slice = balanced(html, at, '{', '}');
-    if (slice) {
-      info = {
-        title: field(slice, 'video_title'),
-        thumb: field(slice, 'image_url'),
-        duration: slice.match(/"video_duration"\s*:\s*"?(\d+)/)?.[1],
-      };
-      const defsAt = slice.search(/"mediaDefinitions"\s*:\s*\[/);
-      const arr = defsAt >= 0 ? balanced(slice, defsAt, '[', ']') : null;
-      if (arr) {
-        try {
-          const cleaned = arr.replace(/,\s*([}\]])/g, '$1');
-          found = await resolve(JSON.parse(cleaned), ctx, pageUrl);
-        } catch (e) {
-          ctx.notes.push('parse flashvars: ' + e.message);
-        }
-      } else {
-        ctx.notes.push('flashvars بلا mediaDefinitions');
-      }
-    }
-  } else {
-    ctx.notes.push('لا يوجد flashvars');
-  }
+  // 1) flashvars
+  const flashvarsAt = html.search(/flashvars_\w+\s*=\s*\{/);
 
-  if (!found.length) {
-    const defsAt = html.search(/"mediaDefinitions"\s*:\s*\[/);
-    const arr = defsAt >= 0 ? balanced(html, defsAt, '[', ']') : null;
-    if (arr) {
+  if (flashvarsAt >= 0) {
+    const raw = balanced(html, flashvarsAt, '{', '}');
+
+    if (raw) {
       try {
-        found = await resolve(JSON.parse(arr.replace(/,\s*([}\]])/g, '$1')), ctx, pageUrl);
-      } catch (e) {
-        ctx.notes.push('parse raw: ' + e.message);
+        const data = parseObject(raw);
+        found = await resolve(
+          Array.isArray(data.mediaDefinitions)
+            ? data.mediaDefinitions
+            : []
+        );
+
+        info = {
+          title: data.video_title,
+          thumb: data.image_url,
+          duration: data.video_duration
+        };
+      } catch {
+        // جرّب طرق الاستخراج الأخرى إذا فشل تحليل flashvars.
       }
     }
   }
 
+  // 2) mediaDefinitions داخل الصفحة
   if (!found.length) {
-    const urls = html.match(/https?:\/\/[^"'\\\s<>]+?\.(?:mp4|m3u8)[^"'\\\s<>]*/gi) || [];
-    found = urls
-      .map((u) => {
-        const clean = safeUrl(u);
-        if (!clean) return null;
-        return {
-          url: clean,
-          quality: qualityOf(clean),
-          bitrate: 0,
-          format: clean.includes('.m3u8') ? 'hls' : 'mp4',
-        };
-      })
-      .filter(Boolean);
-    if (found.length) ctx.notes.push('استُخرج باللقط المباشر');
+    const definitionsAt = html.search(/mediaDefinitions"\s*:\s*\[/);
+    const raw =
+      definitionsAt >= 0
+        ? balanced(html, definitionsAt, '[', ']')
+        : null;
+
+    if (raw) {
+      try {
+        found = await resolve(parseObject(raw));
+      } catch {
+        // جرّب البحث عن روابط مباشرة بعد فشل التحليل.
+      }
+    }
   }
+
+  // 3) روابط MP4 الظاهرة مباشرة
+  if (!found.length) found = scrapeUrls(html);
 
   const seen = new Set();
-  const unique = found.filter(
-    (v) => v.url && !expired(v.url) && !seen.has(v.url) && seen.add(v.url)
-  );
-
-  const cdn = unique.filter((v) =>
-    /(^|\.)(phncdn\.com|phprcdn\.com)$/i.test(new URL(v.url).hostname)
-  );
-  const variants = (cdn.length ? cdn : unique).sort((a, b) => {
-    if (a.format !== b.format) return a.format === 'mp4' ? -1 : 1;
-    return b.quality - a.quality;
+  const unique = found.filter(item => {
+    if (!item?.url || seen.has(item.url)) return false;
+    seen.add(item.url);
+    return true;
   });
 
+  const cdn = unique.filter(item => {
+    try {
+      return CDN_HOST.test(new URL(item.url).hostname);
+    } catch {
+      return false;
+    }
+  });
+
+  const variants = (cdn.length ? cdn : unique).sort(
+    (a, b) => b.quality - a.quality
+  );
+
   if (!variants.length) {
-    if (/is--premium|premium-video|Premium|lockedVideo/i.test(html))
-      throw new Error('فيديو مدفوع / مقفل');
-    throw new Error('لا يوجد ملف فيديو صالح (MP4/HLS)');
+    if (/is--premium|premium-video/i.test(html)) {
+      throw new Error('فيديو مدفوع');
+    }
+
+    throw new Error('لا يوجد ملف MP4');
   }
 
+  const durationValue = info.duration || meta(html, 'video:duration');
+
   return {
-    title: (info?.title || meta(html, 'og:title')).replace(/\s*-\s*Pornhub\.com$/i, '').trim(),
-    thumbnail: safeUrl(info?.thumb || meta(html, 'og:image')) || '',
-    duration: Number(info?.duration || meta(html, 'video:duration')) || 0,
-    variants,
+    title: (info.title || meta(html, 'og:title') || '')
+      .replace(/\s*-\s*Pornhub\.com$/i, ''),
+    thumbnail: clean(info.thumb || meta(html, 'og:image')),
+    duration: Number(durationValue) || 0,
+    variants
   };
 }
 
 export async function GET(request) {
-  const key = keyOf(new URL(request.url).searchParams.get('url'));
-  if (!key) return fail('رابط بورنهاب غير صحيح. الصق رابط الفيديو كامل من المتصفح.', 400);
+  const requestUrl = new URL(request.url);
+  const key = keyOf(requestUrl.searchParams.get('url'));
 
-  const ctx = {
-    jar: new Map(),
-    deadline: Date.now() + BUDGET,
-    notes: [],
-  };
-
-  ctx.jar.set('accessAgeDisclaimerPH', '1');
-  ctx.jar.set('accessAgeDisclaimerUK', '1');
-  ctx.jar.set('platform', 'pc');
-
-  for (const pair of (process.env.PH_COOKIES || '').split(';')) {
-    const at = pair.indexOf('=');
-    if (at > 0) ctx.jar.set(pair.slice(0, at).trim(), pair.slice(at + 1).trim());
+  if (!key) {
+    return fail(
+      'رابط بورنهاب غير صحيح. الصق رابط الفيديو كاملًا من المتصفح.',
+      400
+    );
   }
 
-  const pages = [
-    `${ORIGIN}/view_video.php?viewkey=${encodeURIComponent(key)}`,
-    `${ORIGIN}/embed/${encodeURIComponent(key)}`,
-  ];
-
+  const errors = [];
   let data = null;
 
-  for (const page of pages) {
+  const urls = [
+    `${ORIGIN}/view_video.php?viewkey=${encodeURIComponent(key)}`,
+    `${ORIGIN}/embed/${encodeURIComponent(key)}`
+  ];
+
+  for (const url of urls) {
     try {
-      const res = await get(page, ctx);
-      const html = await res.text();
-      data = await read(html, ctx, page);
+      const response = await get(url);
+      data = await read(await response.text());
       break;
-    } catch (e) {
-      ctx.notes.push(`${page.includes('/embed/') ? 'embed' : 'page'}: ${e.message}`);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : String(error);
+
+      errors.push(
+        `${url.includes('/embed/') ? 'embed' : 'page'}: ${message}`
+      );
     }
   }
 
   if (!data) {
-    console.error('pornhub:', ctx.notes.join(' | '));
-    const blocked = ctx.notes.some(
-      (n) => n.includes('403') || n.includes('صفحة قصيرة') || n.includes('HTTP 403')
-    );
+    console.error('pornhub:', errors.join(' | '));
+
+    const blocked = errors.some(error => error.includes('403'));
+
     return fail(
       blocked
-        ? 'بورنهاب بيحظر طلبات السيرفر (403/تحقّق). حط كوكيز المتصفح في متغير البيئة PH_COOKIES.'
-        : 'تعذر جلب الفيديو. الفيديوهات المدفوعة والخاصة مش هتتحمّل.',
+        ? 'الموقع رفض طلب السيرفر (403).'
+        : 'تعذر جلب بيانات الفيديو. قد يكون خاصًا أو مدفوعًا أو غير متاح.',
       502,
-      ctx.notes
+      errors
     );
   }
 
@@ -351,11 +451,14 @@ export async function GET(request) {
         {
           thumbnail: data.thumbnail,
           duration: data.duration,
-          variants: data.variants,
-        },
-      ],
+          variants: data.variants
+        }
+      ]
     },
-    { headers: { 'Cache-Control': 'no-store' } }
+    {
+      headers: {
+        'Cache-Control': 'no-store'
+      }
+    }
   );
 }
-```
