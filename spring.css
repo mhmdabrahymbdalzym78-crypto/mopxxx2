@@ -1,0 +1,59 @@
+/* ثيم الربيع — يُحمَّل بعد styles.css */
+:root{--bg:#fff4f1;--panel:rgba(255,255,255,.58);--solid:#fff;--line:rgba(190,70,120,.18);--ink:#4a1d3d;--muted:#8a5d78;--a:#e8457a;--b:#1f9d6b;--glow:rgba(232,69,122,.35);
+  --sky:linear-gradient(175deg,#ffd9e6 0%,#fff1e6 30%,#e9f9ff 62%,#dcf7e4 100%)}
+:root[data-night]{--bg:#150f2b;--panel:rgba(52,36,88,.55);--solid:#231943;--line:rgba(255,180,220,.18);--ink:#ffeef7;--muted:#c3a9d0;--a:#ff6fa5;--b:#5ee0a8;--glow:rgba(255,111,165,.45);
+  --sky:linear-gradient(175deg,#0f0a24 0%,#2b1650 45%,#4a2259 75%,#123b3a 100%)}
+body{color:var(--ink);background:var(--bg);overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;background:var(--sky);z-index:-3}
+.bg{z-index:-2}
+.bg i{opacity:.4}
+.bg i:nth-child(1){background:#ff9ec4}.bg i:nth-child(2){background:#8ff0bd}.bg i:nth-child(3){background:#ffd36b;opacity:.3}
+.nav{background:color-mix(in srgb,var(--solid) 45%,transparent)}
+.logo span{background:conic-gradient(from 20deg,#ff6fa5,#ffc857,#48c78e,#7bb8ff,#ff6fa5);color:#fff;border-radius:50%;animation:spin 8s linear infinite}
+@keyframes spin{to{rotate:360deg}}
+h1,.title{font-family:'Aref Ruqaa',Cairo,serif}
+h1{font-size:clamp(36px,8vw,76px);filter:drop-shadow(0 8px 24px var(--glow))}
+h1 em{background:linear-gradient(100deg,#e8457a,#ff9a56,#1f9d6b,#7a5cff,#e8457a);background-size:300% 100%;-webkit-background-clip:text;background-clip:text;animation:flow 7s linear infinite}
+@keyframes flow{to{background-position:-300% 0}}
+.title{font-size:40px}
+.title::after{content:"✿ ❀ ✿";display:block;font-size:16px;letter-spacing:10px;color:var(--a)}
+.pill{backdrop-filter:blur(12px)}
+.search{position:relative;background:var(--panel);backdrop-filter:blur(22px) saturate(1.6);border:2px solid transparent;border-radius:26px;box-shadow:0 30px 70px -25px var(--glow),inset 0 0 0 1px var(--line)}
+.search::before{content:"";position:absolute;inset:-3px;border-radius:28px;padding:3px;background:conic-gradient(from var(--turn),#ff6fa5,#ffc857,#48c78e,#7bb8ff,#c58bff,#ff6fa5);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:turn 5s linear infinite;pointer-events:none}
+@property --turn{syntax:"<angle>";inherits:false;initial-value:0deg}
+@keyframes turn{to{--turn:360deg}}
+input,button,select{color:var(--ink)}
+input::placeholder{color:var(--muted)}
+.primary,.dl{color:#fff;background:linear-gradient(110deg,#e8457a,#ff7e6b,#e8457a);background-size:200% 100%;animation:flow 4s linear infinite;box-shadow:0 10px 25px -10px var(--glow)}
+.card,article,details,.history button,.compress{background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(22px) saturate(1.5);box-shadow:0 25px 60px -35px var(--glow),inset 0 1px 0 rgba(255,255,255,.35)}
+article{transition:transform .25s,box-shadow .25s;text-align:center}
+article:hover{box-shadow:0 35px 60px -25px var(--glow)}
+article b{color:#fff;border-radius:50%;width:54px;height:54px;font-size:20px;background:linear-gradient(135deg,#ff6fa5,#ffc857)}
+li.on{background:color-mix(in srgb,var(--b) 14%,transparent)}
+.msg{color:#a3123f;background:#ffe3ec}
+.compress select,.bar select option{background:var(--solid);color:var(--ink)}
+/* المشغل يبقى داكناً لوضوح الفيديو */
+.controls{background:#2a1533;color:#fff}
+.controls button,.controls select{color:#fff;background:rgba(255,255,255,.12)}
+.controls select option{background:#2a1533;color:#fff}
+#seek{accent-color:#ff6fa5}
+footer{margin-top:0;border:0;padding-top:0;color:var(--muted)}
+/* الزينة */
+#petals{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
+.branch{overflow:visible;opacity:.92;position:fixed;top:52px;width:clamp(110px,19vw,290px);z-index:-1;pointer-events:none;transform-origin:0 0;animation:sway 7s ease-in-out infinite alternate}
+.branch.l{left:0}.branch.r{right:0;transform-origin:50% 0;scale:-1 1;animation-delay:-3s}
+@keyframes sway{from{rotate:-2deg}to{rotate:3deg}}
+.meadow{display:block;width:100%;height:190px;margin-top:40px;overflow:hidden}
+.meadow g{transform-box:fill-box;transform-origin:50% 100%;animation:sway 3s ease-in-out infinite alternate}
+.fly{position:fixed;z-index:19;pointer-events:none;width:34px;height:28px;animation:path 26s linear infinite}
+.fly i{position:absolute;top:0;width:17px;height:28px;border-radius:90% 10% 60% 40%;background:radial-gradient(circle at 40% 35%,#fff8,transparent 30%),var(--c);animation:flap .22s ease-in-out infinite alternate}
+.fly i:first-child{left:0;transform-origin:right}
+.fly i:last-child{right:0;transform-origin:left;scale:-1 1}
+@keyframes flap{to{transform:rotateY(72deg)}}
+@keyframes path{0%{translate:-10vw 70vh;rotate:20deg}25%{translate:30vw 30vh;rotate:-15deg}50%{translate:55vw 60vh;rotate:25deg}75%{translate:80vw 18vh;rotate:-10deg}100%{translate:110vw 45vh;rotate:15deg}}
+#night{position:fixed;left:16px;bottom:16px;z-index:21;width:52px;height:52px;border-radius:50%;background:var(--solid);border:1px solid var(--line);font-size:24px;padding:0;box-shadow:0 10px 30px -8px var(--glow)}
+.reveal{opacity:0;translate:0 40px;transition:opacity .8s,translate .8s}
+.reveal.seen{opacity:1;translate:0 0}
+@media(max-width:760px){.branch{opacity:.75}.meadow{height:130px}.fly:nth-of-type(n+3){display:none}}
+@media(prefers-reduced-motion:reduce){#petals,.fly{display:none}.reveal{opacity:1;translate:none}}
