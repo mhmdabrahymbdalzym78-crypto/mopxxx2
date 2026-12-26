@@ -30,10 +30,20 @@
     const q = player.getVideoPlaybackQuality?.();
     const b = player.buffered;
     const ahead = b.length ? Math.max(0, b.end(b.length - 1) - player.currentTime) : 0;
+    // نسأل سيرفرنا عن أول 100 بايت من الملف لنرى رده الحقيقي
+    let server = 'no response';
+    try {
+      const res = await fetch(proxy(file, true), { headers: { Range: 'bytes=0-99' }, signal: AbortSignal.timeout(15000) });
+      const type = res.headers.get('content-type') || '';
+      const body = type.startsWith('video') ? res.headers.get('content-range') : (await res.text()).slice(0, 150);
+      server = `${res.status} ${type} | ${body}`;
+    } catch (e) { server = e.message; }
     report.textContent = [
       `source: ${current < 0 ? 'stream' : player.dataset.proxied ? 'server' : 'file'}`,
       `video: ${width}x${height}`,
       `device: ${device}`,
+      `server: ${server}`,
+      `file: ${file.url.split('?')[0].slice(-70)}`,
       `error: ${player.error ? player.error.code + ' ' + player.error.message : 'none'}`,
       `state: ready=${player.readyState} network=${player.networkState}`,
       `time: ${player.currentTime.toFixed(1)}s buffered=${ahead.toFixed(1)}s stalls=${stalls}`,
