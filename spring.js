@@ -1,5 +1,6 @@
 // زينة ثيم الربيع: بتلات، أغصان، مرج، فراشات، ووضع ليلي
 (() => {
+  if (window.LITE) return;
   const root = document.documentElement, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const add = (parent, html, where = 'beforeend') => parent.insertAdjacentHTML(where, html);
