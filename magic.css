@@ -1,0 +1,37 @@
+/* تأثيرات مستوحاة من Magic UI — تُحمَّل بعد spring.css */
+#progressLine{position:fixed;top:0;right:0;height:4px;width:100%;z-index:30;transform-origin:right;scale:0 1;background:linear-gradient(90deg,#48c78e,#ffc857,#ff6fa5,#8f7bff)}
+/* Blur Fade */
+.hero>*{animation:blurIn .9s both}
+.hero>:nth-child(2){animation-delay:.12s}.hero>:nth-child(3){animation-delay:.24s}.hero>:nth-child(4){animation-delay:.36s}
+@keyframes blurIn{from{opacity:0;filter:blur(14px);translate:0 24px}}
+/* Magic Card: ضوء يتبع المؤشر */
+.spot{position:relative}
+.spot::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(220px circle at var(--x) var(--y),var(--glow),transparent 70%)}
+.spot:hover::after{opacity:.7}
+/* Border Beam */
+.beam{position:relative}
+.beam::before{content:"";position:absolute;inset:-2px;border-radius:inherit;padding:2px;pointer-events:none;background:conic-gradient(from var(--turn),transparent 0 75%,#ff6fa5,#ffc857,#48c78e,transparent);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:turn 4s linear infinite}
+/* Shimmer Button */
+#go{position:relative;overflow:hidden}
+#go::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 35%,#ffffff90 50%,transparent 65%);translate:-100% 0;animation:shimmer 2.6s infinite}
+@keyframes shimmer{60%,100%{translate:100% 0}}
+/* Marquee */
+.marquee{overflow:hidden;direction:ltr;margin-top:28px;-webkit-mask:linear-gradient(90deg,transparent,#000 15% 85%,transparent);mask:linear-gradient(90deg,transparent,#000 15% 85%,transparent)}
+.marquee div{display:flex;width:max-content;animation:slide 28s linear infinite}
+.marquee:hover div{animation-play-state:paused}
+.marquee span{direction:rtl;white-space:nowrap;margin-right:12px;padding:8px 18px;border-radius:99px;background:var(--panel);border:1px solid var(--line);font-size:14px}
+@keyframes slide{to{translate:-50% 0}}
+/* Bento Grid */
+.bento{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.bento article{text-align:right;overflow:hidden}
+.bento .wide{grid-column:span 2}
+.bento i{display:block;font-style:normal;font-size:44px;margin-bottom:8px;transition:transform .35s}
+.bento article:hover i{transform:scale(1.25) rotate(-8deg)}
+/* Dock */
+.dock{position:fixed;bottom:12px;left:50%;translate:-50% 0;z-index:21;display:flex;align-items:flex-end;gap:8px;padding:8px 10px;border-radius:24px;background:var(--panel);border:1px solid var(--line);backdrop-filter:blur(20px) saturate(1.6);box-shadow:0 20px 50px -20px var(--glow);direction:rtl}
+.dock button,.dock #night{position:static;width:44px;height:44px;padding:0;border-radius:50%;font-size:20px;background:var(--solid);border:1px solid var(--line);box-shadow:none;transition:width .12s,height .12s,font-size .12s}
+body>div.card{bottom:88px!important;background:var(--solid)!important}
+footer{padding-bottom:96px}
+@media(max-width:760px){.bento{grid-template-columns:1fr}.bento .wide{grid-column:auto}}
+@media(prefers-reduced-motion:reduce){.marquee div{flex-wrap:wrap;width:auto}}
